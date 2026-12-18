@@ -1,0 +1,42 @@
+name: feedback-loop
+on:
+  schedule: [{ cron: "0 */6 * * *" }]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rewrite README
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          USER: ${{ github.repository_owner }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request, datetime as dt
+          u, tok = os.environ["USER"], os.environ["GH_TOKEN"]
+          def get(p):
+              r = urllib.request.Request("https://api.github.com"+p, headers={"Authorization": f"Bearer {tok}"})
+              return json.load(urllib.request.urlopen(r))
+          ev = get(f"/users/{u}/events/public?per_page=100")
+          pushes = [e for e in ev if e["type"] == "PushEvent"]
+          days = {e["created_at"][:10] for e in pushes}
+          streak, d = 0, dt.date.today()
+          if d.isoformat() not in days: d -= dt.timedelta(days=1)
+          while d.isoformat() in days: streak += 1; d -= dt.timedelta(days=1)
+          week = sum(1 for e in pushes if e["created_at"][:10] >= (dt.date.today()-dt.timedelta(days=7)).isoformat())
+          repos = get(f"/users/{u}/repos?sort=pushed&per_page=6")
+          stats = f"🔥 **{streak}-day streak** · 📦 **{week} pushes this week** · 🗂️ **{len(days)} active days** (last 90)"
+          shipped = "\n".join(f"- [{r['name']}]({r['html_url']}) · {r['pushed_at'][:10]}" + (f" · {r['description']}" if r['description'] else "") for r in repos if r["name"] != u)
+          s = open("README.md").read()
+          for k, v in (("STATS", stats), ("SHIPPED", shipped or "_Nothing yet. Go ship._")):
+              s = re.sub(rf"<!--{k}:START-->.*?<!--{k}:END-->", f"<!--{k}:START-->\n{v}\n<!--{k}:END-->", s, flags=re.S)
+          open("README.md", "w").write(s)
+          PY
+      - name: Commit if changed
+        run: |
+          git config user.name "loop-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --quiet || (git commit -am "loop: refresh README" && git push)
