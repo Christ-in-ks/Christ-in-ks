@@ -4,7 +4,7 @@ Every push I make anywhere on GitHub feeds this page. This page shows progress, 
 
 ## 🔁 The loop
 1. Ship something small (a commit, a fix, a repo).
-2. A bot updates this page every 6 hours.
+2. A bot updates this page every hour.
 3. The streak and the shipping log grow.
 4. Repeat.
 

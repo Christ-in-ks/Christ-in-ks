@@ -1,6 +1,6 @@
 name: feedback-loop
 on:
-  schedule: [{ cron: "0 */6 * * *" }]
+  schedule: [{ cron: "17 * * * *" }]
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,22 +17,25 @@ jobs:
           python3 - <<'PY'
           import json, os, re, urllib.request, datetime as dt
           u, tok = os.environ["USER"], os.environ["GH_TOKEN"]
-          def get(p):
-              r = urllib.request.Request("https://api.github.com"+p, headers={"Authorization": f"Bearer {tok}"})
-              return json.load(urllib.request.urlopen(r))
-          ev = get(f"/users/{u}/events/public?per_page=100")
-          pushes = [e for e in ev if e["type"] == "PushEvent"]
-          days = {e["created_at"][:10] for e in pushes}
-          streak, d = 0, dt.date.today()
-          if d.isoformat() not in days: d -= dt.timedelta(days=1)
-          while d.isoformat() in days: streak += 1; d -= dt.timedelta(days=1)
-          week = sum(1 for e in pushes if e["created_at"][:10] >= (dt.date.today()-dt.timedelta(days=7)).isoformat())
-          repos = get(f"/users/{u}/repos?sort=pushed&per_page=6")
-          stats = f"🔥 **{streak}-day streak** · 📦 **{week} pushes this week** · 🗂️ **{len(days)} active days** (last 90)"
-          shipped = "\n".join(f"- [{r['name']}]({r['html_url']}) · {r['pushed_at'][:10]}" + (f" · {r['description']}" if r['description'] else "") for r in repos if r["name"] != u)
+          H = {"Authorization": f"Bearer {tok}", "User-Agent": "loop-bot", "Content-Type": "application/json"}
+          def call(url, body=None):
+              data = json.dumps(body).encode() if body else None
+              return json.load(urllib.request.urlopen(urllib.request.Request(url, data=data, headers=H)))
+          q = "query($u:String!){user(login:$u){contributionsCollection{contributionCalendar{totalContributions weeks{contributionDays{date contributionCount}}}}}}"
+          cal = call("https://api.github.com/graphql", {"query": q, "variables": {"u": u}})["data"]["user"]["contributionsCollection"]["contributionCalendar"]
+          days = {d["date"]: d["contributionCount"] for w in cal["weeks"] for d in w["contributionDays"]}
+          today = dt.date.today()
+          d = today if days.get(today.isoformat()) else today - dt.timedelta(days=1)
+          streak = 0
+          while days.get(d.isoformat()): streak += 1; d -= dt.timedelta(days=1)
+          week = sum(days.get((today - dt.timedelta(days=i)).isoformat(), 0) for i in range(7))
+          active = sum(1 for c in days.values() if c)
+          stats = f"🔥 **{streak}-day streak** · ✅ **{week} contribution{'s' * (week != 1)} this week** · 🏆 **{cal['totalContributions']} in the last year** ({active} active day{'s' * (active != 1)})"
+          repos = [r for r in call(f"https://api.github.com/users/{u}/repos?sort=pushed&per_page=7") if r["name"] != u][:6]
+          shipped = "\n".join(f"- [{r['name']}]({r['html_url']}) · {r['pushed_at'][:10]}" + (f" · {r['description']}" if r["description"] else "") for r in repos) or "_No public repos yet. Make one public and it lands here._"
           s = open("README.md").read()
-          for k, v in (("STATS", stats), ("SHIPPED", shipped or "_Nothing yet. Go ship._")):
-              s = re.sub(rf"<!--{k}:START-->.*?<!--{k}:END-->", f"<!--{k}:START-->\n{v}\n<!--{k}:END-->", s, flags=re.S)
+          for k, v in (("STATS", stats), ("SHIPPED", shipped)):
+              s = re.sub(rf"<!--{k}:START-->.*?<!--{k}:END-->", lambda m, k=k, v=v: f"<!--{k}:START-->\n{v}\n<!--{k}:END-->", s, flags=re.S)
           open("README.md", "w").write(s)
           PY
       - name: Commit if changed
