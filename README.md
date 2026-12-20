@@ -10,7 +10,7 @@ Every push I make anywhere on GitHub feeds this page. This page shows progress, 
 
 ## 📈 Stats
 <!--STATS:START-->
-🔥 **1-day streak** · ✅ **4 contributions this week** · 🏆 **4 in the last year** (1 active day)
+🔥 **0-day streak** · ✅ **4 contributions this week** · 🏆 **4 in the last year** (1 active day)
 <!--STATS:END-->
 
 ## 🚀 Recently shipped
